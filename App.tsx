@@ -1,102 +1,125 @@
-import { useCallback } from "react";
-import { CnpjForm } from "./components/CnpjForm";
-import { CnpjResult } from "./components/CnpjResult";
-import { ResultSkeleton } from "./components/ResultSkeleton";
-import { Card } from "./components/ui/Card";
-import { Button } from "./components/ui/Button";
-import { BuildingIcon, SearchIcon } from "./components/ui/Icons";
-import { useCnpjLookup } from "./hooks/useCnpjLookup";
-
-function EmptyState() {
-  return (
-    <Card className="border-dashed">
-      <div className="flex flex-col items-center justify-center py-10 text-center">
-        <span className="mb-3 rounded-xl bg-ink-800 p-3 text-accent">
-          <SearchIcon width={28} height={28} />
-        </span>
-        <p className="text-sm font-medium text-slate-300">
-          Informe um CNPJ para iniciar a consulta
-        </p>
-        <p className="mt-1 max-w-sm text-xs text-slate-500">
-          Os dados são obtidos diretamente da base pública da Receita Federal
-          via API CNPJ.ws.
-        </p>
-      </div>
-    </Card>
-  );
-}
-
-function ErrorState({
-  message,
-  detail,
-  onRetry,
-}: {
-  message: string;
-  detail?: string | null;
-  onRetry: () => void;
-}) {
-  return (
-    <Card className="border-danger/40">
-      <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <p className="text-sm font-semibold text-danger">{message}</p>
-          {detail && <p className="mt-1 text-xs text-slate-400">{detail}</p>}
-        </div>
-        <Button variant="danger" size="sm" onClick={onRetry}>
-          Nova consulta
-        </Button>
-      </div>
-    </Card>
-  );
-}
+import { useState } from "react";
+import "./index.css";
 
 export default function App() {
-  const { status, data, error, errorDetail, lookup, reset } = useCnpjLookup();
+  const [cnpj, setCnpj] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [erro, setErro] = useState("");
+  const [dados, setDados] = useState<any>(null);
 
-  const handleSubmit = useCallback(
-    (cnpj: string) => {
-      lookup(cnpj);
-    },
-    [lookup],
-  );
+  const limpar = (valor: string) => valor.replace(/\D/g, "");
+
+  const consultar = async () => {
+    const cnpjLimpo = limpar(cnpj);
+
+    if (cnpjLimpo.length !== 14) {
+      setErro("Informe um CNPJ válido com 14 dígitos.");
+      return;
+    }
+
+    setLoading(true);
+    setErro("");
+    setDados(null);
+
+    try {
+      const resposta = await fetch(`https://publica.cnpj.ws/cnpj/${cnpjLimpo}`);
+
+      if (!resposta.ok) {
+        throw new Error("CNPJ não encontrado ou API indisponível.");
+      }
+
+      const json = await resposta.json();
+      setDados(json);
+    } catch (e: any) {
+      setErro(e.message || "Erro ao consultar CNPJ.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const estabelecimento = dados?.estabelecimento;
 
   return (
-    <div className="mx-auto flex min-h-full max-w-4xl flex-col px-4 py-6 sm:px-6 sm:py-10">
-      {/* Header */}
-      <header className="mb-6 flex items-center gap-3">
-        <span className="grid h-10 w-10 place-items-center rounded-lg bg-accent/15 text-accent ring-1 ring-accent/30">
-          <BuildingIcon width={22} height={22} />
-        </span>
-        <div>
-          <h1 className="text-base font-semibold text-slate-100">
-            Consulta CNPJ
-          </h1>
-          <p className="text-xs text-slate-500">
-            Painel cadastral para escritório contábil
-          </p>
-        </div>
-      </header>
+    <main className="min-h-screen bg-slate-950 px-4 py-8 text-slate-100">
+      <div className="mx-auto max-w-4xl">
+        <h1 className="text-3xl font-bold">Consulta CNPJ</h1>
+        <p className="mt-2 text-slate-400">
+          Consulta cadastral pública via CNPJ.ws
+        </p>
 
-      {/* Formulario */}
-      <Card className="mb-5">
-        <CnpjForm loading={status === "loading"} onSubmit={handleSubmit} />
-      </Card>
+        <section className="mt-8 rounded-2xl border border-slate-800 bg-slate-900 p-6">
+          <label className="text-sm text-slate-300">CNPJ</label>
+          <div className="mt-2 flex flex-col gap-3 sm:flex-row">
+            <input
+              value={cnpj}
+              onChange={(e) => setCnpj(e.target.value)}
+              placeholder="00.000.000/0000-00"
+              className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 outline-none focus:border-blue-500"
+            />
+            <button
+              onClick={consultar}
+              disabled={loading}
+              className="rounded-xl bg-blue-600 px-6 py-3 font-semibold text-white disabled:opacity-60"
+            >
+              {loading ? "Consultando..." : "Consultar"}
+            </button>
+          </div>
 
-      {/* Resultado */}
-      <main className="flex-1">
-        {status === "idle" && <EmptyState />}
-        {status === "loading" && <ResultSkeleton />}
-        {status === "error" && error && (
-          <ErrorState message={error} detail={errorDetail} onRetry={reset} />
+          {erro && (
+            <p className="mt-4 rounded-xl border border-red-800 bg-red-950/40 p-3 text-sm text-red-300">
+              {erro}
+            </p>
+          )}
+        </section>
+
+        {dados && (
+          <section className="mt-6 space-y-4 rounded-2xl border border-slate-800 bg-slate-900 p-6">
+            <h2 className="text-xl font-semibold">{dados.razao_social}</h2>
+            <p className="text-slate-400">
+              {estabelecimento?.nome_fantasia || "Sem nome fantasia informado"}
+            </p>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Info titulo="Situação" valor={estabelecimento?.situacao_cadastral} />
+              <Info titulo="Capital social" valor={dados.capital_social} />
+              <Info titulo="Natureza jurídica" valor={dados.natureza_juridica?.descricao} />
+              <Info titulo="Data de abertura" valor={estabelecimento?.data_inicio_atividade} />
+              <Info titulo="Cidade/UF" valor={`${estabelecimento?.cidade?.nome || ""}/${estabelecimento?.estado?.sigla || ""}`} />
+              <Info titulo="E-mail" valor={estabelecimento?.email} />
+              <Info titulo="Telefone" valor={`${estabelecimento?.ddd1 || ""} ${estabelecimento?.telefone1 || ""}`} />
+              <Info titulo="CNAE principal" valor={estabelecimento?.atividade_principal?.descricao} />
+            </div>
+
+            <div>
+              <h3 className="mt-4 font-semibold">Endereço</h3>
+              <p className="text-slate-400">
+                {estabelecimento?.tipo_logradouro} {estabelecimento?.logradouro}, {estabelecimento?.numero}
+                {estabelecimento?.complemento ? ` - ${estabelecimento.complemento}` : ""} - {estabelecimento?.bairro}
+              </p>
+            </div>
+
+            <div>
+              <h3 className="mt-4 font-semibold">Quadro societário</h3>
+              <ul className="mt-2 space-y-2 text-slate-400">
+                {(dados.socios || []).map((socio: any, index: number) => (
+                  <li key={index}>
+                    {socio.nome} — {socio.qualificacao_socio?.descricao}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </section>
         )}
-        {status === "success" && data && <CnpjResult data={data} />}
-      </main>
+      </div>
+    </main>
+  );
+}
 
-      <footer className="mt-8 border-t border-ink-800 pt-4 text-center text-xs text-slate-600">
-        Dados públicos via{" "}
-        <span className="text-slate-500">publica.cnpj.ws</span> · uso interno do
-        escritório
-      </footer>
+function Info({ titulo, valor }: { titulo: string; valor: any }) {
+  return (
+    <div className="rounded-xl border border-slate-800 bg-slate-950 p-4">
+      <p className="text-xs uppercase text-slate-500">{titulo}</p>
+      <p className="mt-1 text-sm text-slate-200">{valor || "Não informado"}</p>
     </div>
   );
 }
